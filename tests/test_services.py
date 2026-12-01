@@ -399,7 +399,8 @@ def test_incus_with_oci_support_is_its_own_target(world):
     assert "storage pool default" in t["where_data"] and t["title"].endswith("its own OCI instances")
     fit = t["fit"]
     assert fit["takes"] == "" and fit["parts"]["lifecycle"]["words"].startswith("boot.autostart=false")
-    assert {k for k, v in fit["parts"].items() if v["fit"] == "differs"} == {"image", "network", "logs"}
+    assert {k for k, v in fit["parts"].items() if v["fit"] == "differs"} == {"image", "network", "logs"} | (
+        {"undo"} if hasattr(svcs.Runtime, "keeps_before") else set())  # liminal-libs 1.111.0: no …-before kept here
     assert world.linux.services == 1  # read once
     assert [c["args"] for c in world.incus.calls] == [["list", "--format", "json"]]  # its services listed: a read alone
 
