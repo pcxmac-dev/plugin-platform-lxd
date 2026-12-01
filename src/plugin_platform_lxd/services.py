@@ -14,7 +14,9 @@ liminal-libs 1.93.0's ContainerHost
   `<volume>.snapshot.json`, which a rollback hands back; no tar is needed. Since 0.4.2 (liminal-libs 1.111.0; the
   user, 2026-11-30: "Label with its backup") an instance an update made names that update's backup
   (`user.liminal.backup`), read back as its row's `backup`; a Roll back… puts back that one, and its snapshot is kept
-  besides the last two.
+  besides the last two. Since 0.4.3 (liminal-libs 1.111.1; the user, 2026-11-30: "Keep it until answered") an update
+  sets the current instance aside as …-before until its new one has answered (`keeps_before`; its pinned address let
+  go as …-previous's is), and the older …-previous stays beside it until then: an update that fails keeps it.
 - **`lxd-docker`** (`OciDocker`), for Canonical LXD, an Incus without OCI support, or a host without skopeo or umoci:
   Docker inside one system container, `liminal-oci` (set up on your approval, as a job on this plugin's page), driven
   exactly as the library's `DockerRuntime` drives an engine, through `incus exec liminal-oci -- docker ...` (LXD's
@@ -60,6 +62,9 @@ PULL_S = 1800.0
 BACKUP_S = 3600.0
 SETUP_S = 1800.0
 SNAPSHOT = "liminal-"  # an update's snapshot of a custom volume: liminal-<the backup folder's UTC stamp>
+# 0.4.3: the ends of a kept instance's name: …-previous, and …-before (the one an update set aside, until its new one
+# has answered: containers.before_name). Read as a previous instance, its pinned address let go
+KEPT = ("-previous", "-before")
 ENV_SH = 'while IFS= read -r l; do export "$l"; done; exec "$@"'  # NAME=value lines on standard input, then the command
 EXEC_MODE = "--mode=non-interactive"  # standard input, output and errors each a pipe of its own
 ARCHES = {"x86_64": "amd64", "aarch64": "arm64"}
@@ -255,6 +260,14 @@ class IncusRuntime(Runtime):
 
     mechanism = "incus-oci"
 
+    def keeps_before(self) -> bool:
+        """0.4.3 (liminal-libs 1.111.1; the user, 2026-11-30: "Keep it until answered"): Incus renames a stopped
+        instance, and its name is the daemon's own, kept through any restart of the platform. So an update sets the
+        current instance aside as …-before until its new one has answered, and the older …-previous stays beside it
+        until then: an update that fails keeps it to go back to. Before it the instance was …-previous at once, and the
+        older one was deleted before the swap."""
+        return True
+
     def __init__(self, prefix, runner: Callable, streamer: Callable | None = None, *, pool: str, arch: str = "amd64",
                  version: str = "", lan=("direct", ""), where_data: str = ""):
         self.prefix = [str(a) for a in prefix]
@@ -301,7 +314,7 @@ class IncusRuntime(Runtime):
         cfg = self._config(inst)
         name = str(inst.get("name") or "")
         return {"name": cfg.get("user.liminal.part", ""), "container": name,
-                "role": "previous" if name.endswith("-previous") else "current", "state": self._state_of(inst),
+                "role": "previous" if name.endswith(KEPT) else "current", "state": self._state_of(inst),
                 "exit": None, "health": "", "image": cfg.get("user.liminal.image", ""),
                 "digest": cfg.get("user.liminal.digest", ""), "since": str(inst.get("last_used_at") or ""),
                 # 0.4.2 (liminal-libs 1.111.0; the user, 2026-11-30: "Label with its backup"): the backup its update
@@ -431,7 +444,7 @@ class IncusRuntime(Runtime):
                         icfg = self._config(inst)
                         name = str(inst.get("name") or "")
                         members.append({"sid": icfg.get("user.liminal.service", ""),
-                                        "part": "" if name.endswith("-previous") else icfg.get("user.liminal.part", ""),
+                                        "part": "" if name.endswith(KEPT) else icfg.get("user.liminal.part", ""),
                                         "container": name, "mac": icfg.get(f"volatile.{dname}.hwaddr", ""),
                                         "ipv4": str(d.get("ipv4.address") or ""), "assigned": "reserved"})
             rows.append({"segment": network, "network": network, "kind": "incus-bridge", "bridge": bridge,
@@ -565,15 +578,16 @@ class IncusRuntime(Runtime):
 
     def rename(self, container: str, new: str) -> None:
         """Renamed; the one kept as …-previous lets its pinned address go (Incus holds one address to one NIC of a
-        network), and takes it back when named back."""
+        network), and takes it back when named back. 0.4.3: one kept as …-before too, and named on from there to
+        …-previous as it is."""
         inst = self._instance(container)
         self.run("rename", container, new, timeout=CHANGE_S)
         local = dict((inst or {}).get("devices") or {})
         if "eth0" not in local:
             return
-        if new.endswith("-previous") and local["eth0"].get("ipv4.address"):
+        if new.endswith(KEPT) and local["eth0"].get("ipv4.address"):
             self.run("config", "device", "unset", new, "eth0", "ipv4.address", timeout=CHANGE_S)
-        elif container.endswith("-previous") and not new.endswith("-previous"):
+        elif container.endswith(KEPT) and not new.endswith(KEPT):
             address = self._config(inst).get("user.liminal.address", "")
             if address:
                 self.run("config", "device", "set", new, "eth0", f"ipv4.address={address}", timeout=CHANGE_S)
@@ -630,7 +644,7 @@ class IncusRuntime(Runtime):
         named = set()
         for inst in insts:
             label = self._config(inst).get("user.liminal.backup", "")
-            if not label or str(inst.get("name") or "").endswith("-previous"):
+            if not label or str(inst.get("name") or "").endswith("-previous"):  # a …-before one may be named back
                 continue
             if any(d.get("type") == "disk" and str(d.get("source") or "") == volume
                    for d in self._devices(inst).values()):

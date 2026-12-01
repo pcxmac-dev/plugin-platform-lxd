@@ -6,6 +6,7 @@ and Docker inside liminal-oci to the library's FakeDocker: nothing runs, nothing
 from __future__ import annotations
 
 import copy
+import itertools
 import json
 
 import pytest
@@ -399,8 +400,8 @@ def test_incus_with_oci_support_is_its_own_target(world):
     assert "storage pool default" in t["where_data"] and t["title"].endswith("its own OCI instances")
     fit = t["fit"]
     assert fit["takes"] == "" and fit["parts"]["lifecycle"]["words"].startswith("boot.autostart=false")
-    assert {k for k, v in fit["parts"].items() if v["fit"] == "differs"} == {"image", "network", "logs"} | (
-        {"undo"} if hasattr(svcs.Runtime, "keeps_before") else set())  # liminal-libs 1.111.0: no …-before kept here
+    # 0.4.3: an instance set aside is kept as …-before (keeps_before), so no library says "undo: differs" here any more
+    assert {k for k, v in fit["parts"].items() if v["fit"] == "differs"} == {"image", "network", "logs"}
     assert world.linux.services == 1  # read once
     assert [c["args"] for c in world.incus.calls] == [["list", "--format", "json"]]  # its services listed: a read alone
 
@@ -891,6 +892,100 @@ def test_a_rollback_after_updates_that_failed_puts_back_the_snapshot_of_the_upda
     assert end["ok"], end
     assert home["files"]["config.xml"] == b"<old/>"  # not <converted/>
     assert any(f"(the snapshot {svcs.SNAPSHOT + first})" in line for line in end["lines"])
+
+
+# liminal-libs 1.111.1 (the user, 2026-11-30: "Keep it until answered"): the older …-previous stays until the update's
+# new instance has answered, where the runtime keeps the one it sets aside under …-before (0.4.3 does)
+KEPT_UNTIL_ANSWERED = hasattr(svcs.C, "PREVIOUS_KEPT_UNTIL_ANSWERED")
+CTRL = "liminal-jenkins-ci-controller"
+
+
+def _at(c: str) -> dict:
+    s = copy.deepcopy(spec())
+    s["parts"][0]["image"]["digest"] = "sha256:" + c * 64
+    return s
+
+
+def _kept(world) -> list[str]:
+    """The controller's instances there are: its own, its …-before, its …-previous."""
+    return sorted(n for n in world.incus.instances if n in (CTRL, CTRL + "-before", CTRL + "-previous"))
+
+
+def test_an_instance_set_aside_as_before_lets_its_address_go_and_is_read_as_previous(world):
+    """0.4.3 (liminal-libs 1.111.1; the user, 2026-11-30: "Keep it until answered"): Incus keeps the instance an
+    update sets aside under …-before (keeps_before). Its pinned address is let go there, as …-previous's is (Incus
+    holds one address to one NIC of a network: the new instance takes it); it is read as a previous instance, and no
+    member of its segment; named on to …-previous as it is; and named back, it takes its address back."""
+    world.grant()
+    world.carry("install", spec(), target="incus")
+    first = world.incus.instances[CTRL]["devices"]["eth0"]["ipv4.address"]
+    rt = world.lxd.runtime_of(world.lxd.target("incus"))
+    assert rt.keeps_before() is True
+    rt.stop(CTRL, 5)
+    rt.rename(CTRL, CTRL + "-before")  # as an update sets it aside
+    assert "ipv4.address" not in world.incus.instances[CTRL + "-before"]["devices"]["eth0"]
+    assert rt.state(CTRL + "-before")["role"] == "previous"
+    members = [m for s in rt.segments() for m in s["members"] if m["container"] == CTRL + "-before"]
+    assert members and all(m["part"] == "" for m in members)
+    rt.rename(CTRL + "-before", CTRL)  # named back, as an undo does: its address taken back
+    assert world.incus.instances[CTRL]["devices"]["eth0"]["ipv4.address"] == first
+    rt.rename(CTRL, CTRL + "-before")
+    rt.rename(CTRL + "-before", CTRL + "-previous")  # named on, as it is
+    assert _kept(world) == [CTRL + "-previous"]
+    assert "ipv4.address" not in world.incus.instances[CTRL + "-previous"]["devices"]["eth0"]
+    rt.rename(CTRL + "-previous", CTRL)
+    assert world.incus.instances[CTRL]["devices"]["eth0"]["ipv4.address"] == first
+
+
+@pytest.mark.skipif(not KEPT_UNTIL_ANSWERED, reason="liminal-libs before 1.111.1 deletes the older …-previous first")
+def test_an_update_keeps_the_older_previous_instance_until_its_new_one_has_answered(world):
+    world.grant()
+    world.carry("install", spec(), target="incus")
+    first = world.incus.instances[CTRL]["devices"]["eth0"]["ipv4.address"]
+    _, end = world.carry("update", _at("b"))
+    assert end["ok"], end
+    seen: list = []
+
+    def health(host, port, path):  # asked while the new instance is waited for
+        seen.append(_kept(world))
+        return True
+    world.lxd.out.health = health
+    _, end = world.carry("update", _at("c"))
+    assert end["ok"], end
+    assert seen and all(k == [CTRL, CTRL + "-before", CTRL + "-previous"] for k in seen)  # all three meanwhile
+    assert _kept(world) == [CTRL, CTRL + "-previous"]
+    prev = world.incus.instances[CTRL + "-previous"]  # the one before; the older one deleted only then
+    assert prev["config"]["user.liminal.digest"] == "sha256:" + "b" * 64
+    assert "ipv4.address" not in prev["devices"]["eth0"]
+    assert world.incus.instances[CTRL]["devices"]["eth0"]["ipv4.address"] == first
+
+
+@pytest.mark.skipif(not KEPT_UNTIL_ANSWERED, reason="liminal-libs before 1.111.1 deletes the older …-previous first")
+def test_an_update_whose_new_instance_never_answers_keeps_the_older_previous_to_go_back_to(world):
+    """The order the user answered (2026-11-30: "Keep it until answered"), on Incus: the update's new instance never
+    answered, and its undo named the one before back. The older …-previous was deleted before the swap, so a Roll
+    back… had nothing to go back to; it is kept now, and the Roll back… goes back to it, its address with it."""
+    world.grant()
+    world.carry("install", spec(), target="incus")
+    first = world.incus.instances[CTRL]["devices"]["eth0"]["ipv4.address"]
+    _, end = world.carry("update", _at("b"))
+    assert end["ok"], end
+    ticks = itertools.count(0, 100)
+    world.lxd.out.health = lambda host, port, path: False
+    world.lxd.out.clock = lambda: float(next(ticks))
+    _, end = world.carry("update", _at("c"))
+    assert end["ok"] is False and "did not answer" in end["answer"]["said"]
+    cur = world.incus.instances[CTRL]
+    assert cur["config"]["user.liminal.digest"] == "sha256:" + "b" * 64 and cur["status"] == "Running"
+    assert cur["devices"]["eth0"]["ipv4.address"] == first  # named back, its address with it
+    assert _kept(world) == [CTRL, CTRL + "-previous"]
+    assert world.incus.instances[CTRL + "-previous"]["config"]["user.liminal.digest"] == DIG  # the older one, kept
+    world.lxd.out.health = lambda host, port, path: True
+    _, end = world.carry("rollback")
+    assert end["ok"], end
+    back = world.incus.instances[CTRL]
+    assert back["config"]["user.liminal.digest"] == DIG and back["devices"]["eth0"]["ipv4.address"] == first
+    assert _kept(world) == [CTRL]
 
 
 def test_an_incus_restore_reads_its_own_record_and_a_0_4_0_one_and_no_other(world, tmp_path):

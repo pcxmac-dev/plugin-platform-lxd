@@ -167,6 +167,16 @@ def test_the_services_card_names_what_is_asked_of_the_machine(monkeypatch):
     assert not any(c.costs for a in lx.MACHINE.apis for c in a.calls)
 
 
+def test_the_card_says_an_instance_is_kept_as_before_until_its_update_has_answered():
+    """0.4.3 (liminal-libs 1.111.1; the user, 2026-11-30: "Keep it until answered"): the instance an update sets aside
+    is kept as …-before until its new one has answered, then …-previous, the older one deleted only then; and both let
+    their pinned address go: said where the card names the rename and the device changes."""
+    rename = next(c for c in card(cards.INCUS).used if c.name.startswith("incus rename "))
+    assert "…-before until its new one has answered" in rename.used and "deleted only then" in rename.used
+    device = next(c for c in card(cards.INCUS).used if c.name.startswith("incus config device add "))
+    assert "…-before and …-previous let their pinned address go" in device.used
+
+
 def test_its_facts_say_what_it_learned_and_ask_nothing():
     assert lx.LxdPlugin(native="").api_facts() == {}  # nothing looked at yet: nothing asked
     fake = FakeLinux()

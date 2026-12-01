@@ -133,11 +133,12 @@ INCUS_API = Api(
                    "custom volumes and a proxy device per port, all on standard input")),
         Call("incus rename NAME NEW", "an instance renamed (POST /1.0/instances/{name})", "Instances",
              docs=_incus("rename"), writes=True,
-             used="an update: the current instance kept as …-previous, named back by a rollback or an undo"),
+             used=("an update: the current instance kept as …-before until its new one has answered, then named "
+                   "…-previous, the older …-previous deleted only then (0.4.3); named back by a rollback or an undo")),
         Call("incus config device add NAME DEVICE TYPE KEY=VALUE…", "an instance's device added, set, unset or removed",
              "Instances", docs=_IM + "config/device/", writes=True,
-             used=("…-previous lets its pinned address go, and takes it back when named back (set, unset); "
-                   "liminal-oci's bound volumes and proxy devices (add, remove)")),
+             used=("…-before and …-previous let their pinned address go, and take it back when named back (set, "
+                   "unset); liminal-oci's bound volumes and proxy devices (add, remove)")),
         Call("incus image copy REMOTE:IMAGE@DIGEST local: --alias ALIAS", "an image copied from a remote (POST /1.0/images)",
              "Images", docs=_IM + "image/copy/", writes=True,
              used="a service's OCI image fetched by its digest (skopeo checks it), aliased liminal-image-…"),

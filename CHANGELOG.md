@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.4.3 (2026-11-30, provisional)
+
+The user's answer of 2026-11-30 to what NL 6 left open ("Keep it until answered"). On liminal-libs 1.111.1; also holds
+on 1.111.0 and 1.110.1, where the tests of the library's part are skipped.
+
+- **An instance set aside is kept as `…-before` until its update's new instance has answered**
+  (`IncusRuntime.keeps_before`, `_part_row`, `segments`, `rename`, `KEPT`). Incus' runtime kept no `…-before`: an
+  update renamed the current instance `…-previous` at once, so liminal-libs deleted the older `…-previous` before the
+  swap, an update whose new instance never answered left nothing to go back to, and the fit said "undo: differs".
+  Incus renames a stopped instance and keeps its name through any restart, so the runtime keeps that name now (the
+  third name: `…-before`, as Docker's): liminal-libs 1.111.1 keeps the older `…-previous` until the new instance has
+  answered and deletes it only then, and a Roll back… after a failed update goes back to it. A `…-before` lets its
+  pinned address go as `…-previous` does (Incus holds one address to one NIC of a network), takes it back when named
+  back, and is named on to `…-previous` as it is; it is read as a previous instance, and as no member of its
+  segment for its part. The fit no longer says "undo: differs", and after a restart of the platform an update that
+  was not proven is read back from Incus (liminal-libs 1.111.0's guard "On the container itself"). This takes back
+  the fit test's "undo" of 0.4.2. The snapshot a `…-before` instance names is still spared by `backup` (a Roll back…
+  names it back). lxd-docker was already so (the library's DockerRuntime). The card says it.
+- Tests: a `…-before` instance lets its address go, is read as a previous one and no segment member, is named on, and
+  takes its address back when named back; while a second update's new instance is waited for, all three instances
+  are there, and the older one is deleted only once the new one has answered; a second update whose new instance
+  never answers keeps it, and the Roll back… goes back to it, its address with it (these two skipped before
+  liminal-libs 1.111.1); the fit says no "undo"; the card. Each piece taken out once fails one of them (7 of 7), and
+  the library's two pieces taken out fail them too (2 of 2).
+
 ## 0.4.2 (2026-11-30, provisional)
 
 The review's second pass (NL 6): on liminal-libs 1.111.0, and the user's answers of 2026-11-30 ("Yes, fix LXD first";
