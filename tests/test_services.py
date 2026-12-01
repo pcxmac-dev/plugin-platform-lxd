@@ -851,6 +851,48 @@ def test_an_incus_update_is_backed_up_by_a_snapshot_without_tar_and_put_back_fro
     assert any(f"(the snapshot {snap})" in line for line in end["lines"])
 
 
+@pytest.mark.skipif(not hasattr(svcs.C, "BACKUP_LABEL"),
+                    reason="liminal-libs before 1.111.0 puts back the newest backup")
+def test_a_rollback_after_updates_that_failed_puts_back_the_snapshot_of_the_update_it_undoes(world, monkeypatch):
+    """0.4.2 (liminal-libs 1.111.0; the user, 2026-11-30: "Label with its backup"), the order the user asked about: the
+    update a Roll back… undoes took a snapshot (<old/>), and the version it put in wrote <converted/>. Two later
+    updates each took another snapshot (<converted/>) and then replaced nothing: the step after their backups failed.
+    The instance names its own update's backup (user.liminal.backup, read back as its row's backup); neither the
+    library's pruning nor this runtime's deletes its snapshot (the last two of each were kept, and that one went), and
+    the Roll back… puts it back, never a newer one."""
+    world.grant()
+    world.carry("install", spec(), target="incus")
+    home = world.incus.volumes["liminal-jenkins-ci-home"]
+    home["files"]["config.xml"] = b"<old/>"
+    first_spec = copy.deepcopy(spec())
+    first_spec["parts"][0]["image"]["digest"] = "sha256:" + "b" * 64
+    _, end = world.carry("update", first_spec)
+    assert end["ok"], end
+    [first] = [d.name for d in world.lxd._backups_of("jenkins/ci").iterdir()]
+    ctrl = "liminal-jenkins-ci-controller"
+    assert world.incus.instances[ctrl]["config"]["user.liminal.backup"] == first
+    assert world.lxd.runtime_of(world.lxd.target("incus")).state(ctrl)["backup"] == first
+    home["files"]["config.xml"] = b"<converted/>"
+    third = copy.deepcopy(spec())
+    third["parts"][0]["image"]["digest"] = "sha256:" + "c" * 64
+
+    def fails(self, pin, line, cancelled):  # the step after the backup, by its order
+        raise svcs.IncusFailed("the registry did not answer")
+    monkeypatch.setattr(svcs.IncusRuntime, "pull", fails)
+    for _ in range(2):
+        _, end = world.carry("update", third)
+        assert end["ok"] is False and "the registry did not answer" in end["answer"]["said"]
+    monkeypatch.undo()
+    later = sorted(d.name for d in world.lxd._backups_of("jenkins/ci").iterdir() if d.name != first)
+    assert len(later) == 2 and first < later[0]
+    assert sorted(home["snapshots"]) == [svcs.SNAPSHOT + n for n in [first, *later]]  # its own snapshot kept
+    plan, end = world.carry("rollback", options={"choice": "backup"})
+    assert first in json.dumps(plan) and not any(n in json.dumps(plan) for n in later)
+    assert end["ok"], end
+    assert home["files"]["config.xml"] == b"<old/>"  # not <converted/>
+    assert any(f"(the snapshot {svcs.SNAPSHOT + first})" in line for line in end["lines"])
+
+
 def test_an_incus_restore_reads_its_own_record_and_a_0_4_0_one_and_no_other(world, tmp_path):
     world.grant()
     world.carry("install", spec(), target="incus")

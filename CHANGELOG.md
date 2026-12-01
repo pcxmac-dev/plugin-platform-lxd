@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.2 (2026-11-30, provisional)
+
+The review's second pass (NL 6): on liminal-libs 1.111.0, and the user's answers of 2026-11-30 ("Yes, fix LXD first";
+"Label with its backup"). Needs nothing new: every change also holds on liminal-libs 1.110.1.
+- **A Roll back… puts back the snapshot of the update it undoes.** liminal-libs 1.111.0 names on each instance an
+  update makes the backup that update made (`liminal.backup`, here `user.liminal.backup` as every label), and its Roll
+  back… puts back exactly that one, never a newer one a later update took before it failed. The rows read it back
+  (`_part_row`'s `backup`), and `backup` never deletes the snapshot an instance using the volume names
+  (`_named_snapshots`): it kept the last two of each volume, so two updates that each took a snapshot and then failed
+  deleted the one a Roll back… needs. Where the instances cannot be read, no older snapshot is deleted that time.
+- **Its fit test reads the "undo" aspect** liminal-libs 1.111.0 adds to a runtime that keeps no `...-before` name
+  (Incus keeps none): expected where the library has `Runtime.keeps_before`, not before.
+- Tests: two updates that failed after their snapshots, the first update's snapshot kept and put back (skipped on
+  liminal-libs 1.110.1, which puts back the newest backup); the label on the instance and in the rows. Each part taken
+  out once fails one of them (3 of 3).
+
 ## 0.4.1 (2026-11-25)
 
 On liminal-libs 1.95.0's hooks (SERVICE-INTERFACE.md §9.2); needs liminal-libs>=1.95.0.

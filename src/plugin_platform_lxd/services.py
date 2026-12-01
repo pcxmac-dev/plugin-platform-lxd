@@ -11,7 +11,10 @@ liminal-libs 1.93.0's ContainerHost
   most) with the subnet the firewall hands out, each part's address pinned by its NIC's `ipv4.address`. An update's
   backup is a snapshot of each custom volume (`liminal-<stamp>`, the last two kept beside the platform's two backup
   folders): since 0.4.1 its kind is "snapshot" (liminal-libs 1.95.0's `backup_kind`), its name kept by the base in
-  `<volume>.snapshot.json`, which a rollback hands back; no tar is needed.
+  `<volume>.snapshot.json`, which a rollback hands back; no tar is needed. Since 0.4.2 (liminal-libs 1.111.0; the
+  user, 2026-11-30: "Label with its backup") an instance an update made names that update's backup
+  (`user.liminal.backup`), read back as its row's `backup`; a Roll back… puts back that one, and its snapshot is kept
+  besides the last two.
 - **`lxd-docker`** (`OciDocker`), for Canonical LXD, an Incus without OCI support, or a host without skopeo or umoci:
   Docker inside one system container, `liminal-oci` (set up on your approval, as a job on this plugin's page), driven
   exactly as the library's `DockerRuntime` drives an engine, through `incus exec liminal-oci -- docker ...` (LXD's
@@ -300,7 +303,10 @@ class IncusRuntime(Runtime):
         return {"name": cfg.get("user.liminal.part", ""), "container": name,
                 "role": "previous" if name.endswith("-previous") else "current", "state": self._state_of(inst),
                 "exit": None, "health": "", "image": cfg.get("user.liminal.image", ""),
-                "digest": cfg.get("user.liminal.digest", ""), "since": str(inst.get("last_used_at") or "")}
+                "digest": cfg.get("user.liminal.digest", ""), "since": str(inst.get("last_used_at") or ""),
+                # 0.4.2 (liminal-libs 1.111.0; the user, 2026-11-30: "Label with its backup"): the backup its update
+                # made, a configuration key as every label: what a Roll back… puts back
+                "backup": cfg.get("user.liminal.backup", "")}
 
     def _volume_at(self, container: str, path: str) -> tuple[str, str]:
         """(the custom volume, the path inside it) a container's path lies in: refused when it lies in none."""
@@ -595,14 +601,41 @@ class IncusRuntime(Runtime):
     def backup(self, volume: str, pinned: str, into: Path, line, cancelled) -> str:
         """A snapshot of the custom volume (cheap on zfs and btrfs, a whole copy on dir), named after the backup
         folder's stamp: its name answered (0.4.1), which the base keeps in <volume>.snapshot.json for the rollback; the
-        volume's older snapshots of Liminal's past the last BACKUPS_KEPT deleted. Nothing is written to `into`."""
+        volume's older snapshots of Liminal's past the last BACKUPS_KEPT deleted. 0.4.2 (liminal-libs 1.111.0; the
+        user, 2026-11-30: "Label with its backup"): never the one the instance that uses the volume now names
+        (_named_snapshots), the one a Roll back… puts back; two updates that each took a snapshot and then failed
+        deleted it. Where the instances cannot be read, none is deleted this time. Nothing is written to `into`."""
         snap = SNAPSHOT + Path(into).parent.name
         self.run("storage", "volume", "snapshot", "create", self.pool, volume, snap, timeout=BACKUP_S)
         line(f"{volume}: the snapshot {snap} taken in {self.pool}")
+        named = self._named_snapshots(volume)
+        if named is None:
+            line(f"{volume}: its instances could not be read: no older snapshot is deleted this time")
+            return snap
         for old in self._snapshots(volume)[:-C.BACKUPS_KEPT]:
+            if old in named:  # the one a Roll back… from the instance that uses it puts back
+                continue
             self.run("storage", "volume", "snapshot", "delete", self.pool, volume, old, timeout=CHANGE_S)
             line(f"{volume}: the older snapshot {old} deleted")
         return snap
+
+    def _named_snapshots(self, volume: str) -> set[str] | None:
+        """0.4.2 (liminal-libs 1.111.0): the snapshots of `volume` that the current instances using it name as their
+        update's backup (user.liminal.backup: a snapshot liminal-<that name>). None when the instances cannot be
+        read."""
+        try:
+            insts = self._instances()
+        except Exception:  # noqa: BLE001 - not read: nothing is deleted (said by the caller)
+            return None
+        named = set()
+        for inst in insts:
+            label = self._config(inst).get("user.liminal.backup", "")
+            if not label or str(inst.get("name") or "").endswith("-previous"):
+                continue
+            if any(d.get("type") == "disk" and str(d.get("source") or "") == volume
+                   for d in self._devices(inst).values()):
+                named.add(SNAPSHOT + label)
+        return named
 
     def restore(self, volume: str, pinned: str, source: Path, line, cancelled) -> str:
         """The snapshot a backup's record names put back: the base's <volume>.snapshot.json (0.4.1), or a 0.4.0 backup's
