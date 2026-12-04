@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.5 (2026-12-04)
+
+A container's standard error streamed into a file of its own (T37d; the T37c review's M2). The library's `DockerRuntime`
+keeps a service container's log before it removes it, streamed a line at a time through a pipe its runner writes to
+(`out=`); its standard error went through the runner's `stderr=PIPE` and came back whole, held in memory (twice per
+removal: its size, then its keeping). Now `service_run` takes `err=`: with `out`, the command's errors are written to
+that file as they come and its errors answer "", so the library hands it a second pipe and both streams are read a line
+at a time. `_service_command` and `through_stdin` (Docker inside liminal-oci) hand `err` on; a test's service runner
+that takes none has its errors written there once it answered. With a library older than liminal-libs 1.116.4 nothing
+asks `err` (no floor change). The API card's words are unchanged (the same listed command, still read whole before the
+container is removed).
+
+- `plugin_platform_lxd/services.py`: `service_run(..., err=None)`, `takes`, `errors_into`.
+- Tests (tests/test_services.py): the runner writes errors to `err`'s file; a removal keeps the container's errors
+  through their own pipe, for a service runner that takes `err` and one that does not. Each fails with its change undone
+  (Desktop/planning/logs/2026-12-04/t37d/build-tests.log).
+
 ## 0.4.4 (2026-12-04)
 
 The API cards name the whole log a service's container leaves in Docker inside liminal-oci (T37; liminal-libs 1.115.1,

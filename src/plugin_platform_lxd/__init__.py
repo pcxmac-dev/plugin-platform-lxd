@@ -58,7 +58,7 @@ from .inventory import Inventory, parse as parse_read, parse_lxc, read_script
 from .system import (PROBE, PROCESS, SOCKETS, Probe, distribution, init_words, install_words, looks_like_version,
                      parse as parse_probe)
 
-__version__ = "0.4.4"
+__version__ = "0.4.5"
 SUDO_S = 300.0  # sudo -n's answer kept this long: a refusal is logged by sudo each time it is asked
 NAMES = {"incus": "Incus", "lxd": "LXD", "lxc": "LXC"}
 TOOL = {"incus": "incus", "lxd": "lxc", "lxc": "lxc-ls"}
@@ -1091,12 +1091,19 @@ class LxdPlugin(ContainerHost):
         return any(t.mechanism == "lxd-docker" and t.state == "not answering" and "not set up" in t.why
                    for t in (kept[1] if kept else ()))
 
-    def _service_command(self, argv, timeout, stdin=None, env=None, binary=False, out=None):
+    def _service_command(self, argv, timeout, stdin=None, env=None, binary=False, out=None, err=None):
+        """0.4.5 (T37d): `err` (the library's DockerRuntime, keeping a container's log) handed on: to a service runner
+        that does not take it, its errors are written there once it answered."""
         if self._service_runner is not None:
+            if err is not None:
+                if svcs.takes(self._service_runner, "err"):
+                    return self._service_runner(argv, timeout, stdin=stdin, env=env, binary=binary, out=out, err=err)
+                return svcs.errors_into(err, self._service_runner(argv, timeout, stdin=stdin, env=env, binary=binary,
+                                                                  out=out))
             return self._service_runner(argv, timeout, stdin=stdin, env=env, binary=binary, out=out)
         if self._shell is not None or self._runner is not None:  # a test's stand-in: never run for real
             raise Refusal("this stand-in shell takes no service command: give a service runner")
-        return svcs.service_run(argv, timeout, stdin=stdin, env=env, binary=binary, out=out)
+        return svcs.service_run(argv, timeout, stdin=stdin, env=env, binary=binary, out=out, err=err)
 
     def _stream(self, argv, timeout, line, stop=None):
         if self._streamer is not None:

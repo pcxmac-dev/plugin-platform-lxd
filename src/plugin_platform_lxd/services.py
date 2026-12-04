@@ -117,16 +117,42 @@ def _environment() -> dict:
     return env
 
 
+def takes(fn, word: str) -> bool:
+    """0.4.5: whether `fn` names `word` among its own arguments (a test's service runner may not take `err`)."""
+    import inspect
+
+    try:
+        got = inspect.signature(fn).parameters.get(word)
+    except (TypeError, ValueError):
+        return False
+    return got is not None and got.kind in (got.POSITIONAL_OR_KEYWORD, got.KEYWORD_ONLY)
+
+
+def errors_into(err: str, done: tuple) -> tuple:
+    """0.4.5: a runner's answer whose errors it gave back, those errors written to the file `err` instead (as a runner
+    that takes `err=` writes them): (exit code, output, "")."""
+    code, got, said = done
+    with open(err, "wb") as sink:
+        sink.write(said if isinstance(said, bytes) else str(said or "").encode("utf-8"))
+    return code, got, ""
+
+
 def service_run(argv, timeout: float, stdin: bytes | None = None, env: Mapping | None = None, binary: bool = False,
-                out: str | None = None):
+                out: str | None = None, err: str | None = None):
     """A service command: `stdin` given to it, its output as bytes (`binary`) or written to the file `out`. An
     environment is refused: through sudo it would be dropped, and a value belongs on standard input (the design's
-    "values cross on standard input ... never on a command line"). (exit code, output, errors)."""
+    "values cross on standard input ... never on a command line"). (exit code, output, errors). 0.4.5 (T37d; the T37c
+    review's M2): `err`, with `out`, a file its errors are written to as they come (a container's log: its standard
+    error streamed a line at a time by the library, never held whole here); then its errors answer ""."""
     if env:
         raise Refusal("a service command takes its values on standard input alone, never by environment: nothing ran")
     args = [str(a) for a in argv]
     feed = {"input": stdin} if stdin is not None else {"stdin": subprocess.DEVNULL}
     try:
+        if out and err:
+            with open(out, "wb") as sink, open(err, "wb") as errors:
+                done = subprocess.run(args, stdout=sink, stderr=errors, timeout=timeout, env=_environment(), **feed)
+            return done.returncode, b"", ""
         if out:
             with open(out, "wb") as sink:
                 done = subprocess.run(args, stdout=sink, stderr=subprocess.PIPE, timeout=timeout, env=_environment(),
@@ -174,8 +200,9 @@ def stream(argv, timeout: float, line: Callable[[str], None], stop: Callable[[],
 def through_stdin(runner: Callable) -> Callable:
     """A runner for `incus exec liminal-oci -- docker ...` that carries an environment (a secret's value) across on
     standard input: the command becomes `sh -c ENV_SH liminal-env docker ...` inside, reading NAME=value lines first.
-    A command that also needs standard input of its own, or a value a line cannot hold, is refused."""
-    def run(argv, timeout, stdin=None, env=None, binary=False, out=None):
+    A command that also needs standard input of its own, or a value a line cannot hold, is refused. 0.4.5 (T37d): `err`
+    handed on (to a runner that does not take it, its errors are written there once it answered)."""
+    def run(argv, timeout, stdin=None, env=None, binary=False, out=None, err=None):
         argv = [str(a) for a in argv]
         if env:
             if stdin is not None:
@@ -187,6 +214,10 @@ def through_stdin(runner: Callable) -> Callable:
             cut = argv.index("--")
             argv = [*argv[:cut + 1], "sh", "-c", ENV_SH, "liminal-env", *argv[cut + 1:]]
             stdin = "".join(f"{k}={v}\n" for k, v in env.items()).encode("utf-8")
+        if err is not None:
+            if takes(runner, "err"):
+                return runner(argv, timeout, stdin=stdin, env=None, binary=binary, out=out, err=err)
+            return errors_into(err, runner(argv, timeout, stdin=stdin, env=None, binary=binary, out=out))
         return runner(argv, timeout, stdin=stdin, env=None, binary=binary, out=out)
     return run
 

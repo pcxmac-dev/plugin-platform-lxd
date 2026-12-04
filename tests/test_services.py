@@ -1045,3 +1045,74 @@ def test_inside_liminal_oci_its_networks_sit_behind_liminal_oci_and_it_is_a_foun
     assert any(s["kind"] == "nested" for s in segs)
     w.incus.oci_address = ""  # no address yet: nothing said, the firewall's own way
     assert rt.network_want(None, "jenkins/ci") == {}
+
+
+# -- 0.4.5 (T37d; the T37c review's M2): a container's standard error streamed into a file of its own -----------------
+def test_the_service_runner_writes_a_commands_errors_to_the_file_err_names(monkeypatch, tmp_path):
+    """With `out` and `err`, the command's output and errors go to their own files as they come (the library streams a
+    container's log through two pipes): nothing held here, its errors answered "". Undone (no `err`), its errors are
+    held whole and given back."""
+    import subprocess
+
+    seen = {}
+
+    def run(args, **kw):
+        seen.update(kw)
+        kw["stdout"].write(b"2026-12-04T10:00:00Z out\n")
+        kw["stderr"].write(b"2026-12-04T10:00:01Z err\n")
+        return subprocess.CompletedProcess(args, 0, None, None)
+    monkeypatch.setattr(subprocess, "run", run)
+    out, err = tmp_path / "out", tmp_path / "err"
+    got = svcs.service_run(["incus", "exec", svcs.OCI, "--", "docker", "logs", "--timestamps", "c"], 5, binary=True,
+                           out=str(out), err=str(err))
+    assert got == (0, b"", "") and seen["stderr"] is not subprocess.PIPE
+    assert out.read_bytes() == b"2026-12-04T10:00:00Z out\n" and err.read_bytes() == b"2026-12-04T10:00:01Z err\n"
+
+
+def test_through_stdin_hands_err_on(tmp_path):
+    """The runner inside liminal-oci hands `err` on to a runner that takes it, and writes the errors of one that does
+    not there once it answered. Undone, the library reads it as a runner that gives errors back whole."""
+    from liminal_libs.machines.dockerruntime import DockerRuntime
+
+    if not hasattr(DockerRuntime, "_takes"):
+        pytest.skip("liminal-libs older than 1.116.4 streams no log: it asks no err=")
+
+    got: list = []
+    run = svcs.through_stdin(lambda argv, timeout, stdin=None, env=None, binary=False, out=None, err=None: (
+        got.append(err) or (0, b"", "")))
+    assert DockerRuntime(["docker"], run)._takes("err")
+    run(["lxc", "exec", svcs.OCI, "--", "docker", "logs", "c"], 5, out="o", err="e")
+    assert got == ["e"]
+    plain = svcs.through_stdin(lambda argv, timeout, stdin=None, env=None, binary=False, out=None: (1, b"", "said\n"))
+    err = tmp_path / "err"
+    assert plain(["lxc", "exec", svcs.OCI, "--", "docker", "logs", "c"], 5, out="o", err=str(err)) == (1, b"", "")
+    assert err.read_bytes() == b"said\n"
+
+
+def test_a_removal_inside_liminal_oci_keeps_the_containers_errors(docker_world, tmp_path):
+    """Docker inside liminal-oci (OciDocker) streams a container's standard error through a pipe of its own, through
+    the plugin's runner (the test's stand-in Incus takes no `err`: its errors are written there once it answered); the
+    kept log holds them after a line that says so. Undone (no `err=`), the library reads them back whole."""
+    from liminal_libs.machines.dockerruntime import DockerRuntime
+
+    if not hasattr(DockerRuntime, "_takes"):
+        pytest.skip("liminal-libs older than 1.116.4 streams no log: it asks no err=")
+
+    w = docker_world
+    assert DockerRuntime(["docker"], svcs.through_stdin(w.lxd._service_command))._takes("err")
+    w.grant()
+    _, end = w.carry("install", spec(), target="lxd")
+    assert end["ok"], end
+    name = "liminal-jenkins-ci-controller"
+    w.incus.docker.logs[name] = ["2026-12-04T10:00:00Z started"]
+    w.incus.docker.err_logs[name] = ["2026-12-04T10:00:01Z a warning"]
+    _, end = w.carry("remove")
+    assert end["ok"], end
+    (kept,) = (tmp_path / "logs" / "containers").glob(f"{name}.*.log")
+    stream, sections = "output", {"output": [], "error": []}  # (the two pipes are read on threads of their own)
+    for line in kept.read_text(encoding="utf-8").splitlines():
+        if line.startswith(f"--- {name}: its standard "):
+            stream = line.split()[-2]
+        else:
+            sections[stream].append(line)
+    assert sections == {"output": ["2026-12-04T10:00:00Z started"], "error": ["2026-12-04T10:00:01Z a warning"]}
