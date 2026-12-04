@@ -26,7 +26,10 @@ _OPENRC = "https://github.com/OpenRC/openrc/blob/master/user-guide.md"
 # 0.4.0: what a service's plans and the services' read ask of Incus and LXD
 DOCKER_INSIDE_USED = ("Docker inside liminal-oci (exec liminal-oci --mode=non-interactive -- docker …: create, start, stop, "
                       "rename, rm, cp, exec cat, logs, inspect, volume, network and image inspect, pull, run --rm for a "
-                      "backup; a secret's value on standard input through sh, never on the command line), its setup's "
+                      "backup; a secret's value on standard input through sh, never on the command line; 0.4.4, "
+                      "liminal-libs 1.115.1: logs --timestamps, a container's whole log read before the container is "
+                      "removed and kept in a new file in the platform's logs/containers folder, secrets masked), its "
+                      "setup's "
                       "install of Docker's packages, a bound volume made writable for the image's user (chown), and "
                       "the services' read of docker version")
 SERVICES_READ_USED = ("the services' read: the server's API extensions (instance_oci), its version and architecture, the "

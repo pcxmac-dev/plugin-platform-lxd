@@ -12,6 +12,7 @@ import pytest
 
 import plugin_platform_lxd as lx
 from liminal_libs.machines import linux as linux_mod
+from liminal_libs.machines.dockerruntime import DockerRuntime
 from liminal_libs.sources import apis as A
 from liminal_libs.sources.conformance import problems
 from plugin_platform_lxd import apis as cards
@@ -175,6 +176,26 @@ def test_the_card_says_an_instance_is_kept_as_before_until_its_update_has_answer
     assert "…-before until its new one has answered" in rename.used and "deleted only then" in rename.used
     device = next(c for c in card(cards.INCUS).used if c.name.startswith("incus config device add "))
     assert "…-before and …-previous let their pinned address go" in device.used
+
+
+@pytest.mark.skipif(not hasattr(DockerRuntime, "full_logs"),
+                    reason="liminal-libs before 1.115.1 keeps no container's log")
+def test_the_cards_name_the_whole_log_kept_before_a_container_inside_liminal_oci_is_removed(tmp_path):
+    """0.4.4 (liminal-libs 1.115.1, T47 review M4; the user: "Keep all logs until an agent analyzes them"): a service's
+    container in Docker inside liminal-oci has its whole log read (docker logs --timestamps, no --tail) before it is
+    removed: said where both cards name the exec that reaches that Docker, and made where the service flow removes one.
+    (Incus' own OCI instances keep no log to read but their console's ring buffer: nothing is said of them.)"""
+    from test_services import service_flow
+
+    calls = [a[a.index("docker") + 1:] for a in service_flow(tmp_path) if "docker" in a and "--" in a]
+    whole = [i for i, w in enumerate(calls) if w[:1] == ["logs"] and "--timestamps" in w and "--tail" not in w]
+    assert whole, "the service flow read no container's whole log inside liminal-oci"
+    removed = [i for i, w in enumerate(calls) if w[:1] == ["rm"]]
+    assert any(w < r and calls[w][-1] == calls[r][-1] for w in whole for r in removed)  # read first, of that container
+    for api, client in ((cards.INCUS, "incus"), (cards.LXD, "lxc")):
+        call = next(c for c in card(api).used if c.name.startswith(f"{client} exec "))
+        assert "logs --timestamps, a container's whole log read before the container is removed" in call.used, api
+        assert "1.115.1" in call.used, api
 
 
 def test_its_facts_say_what_it_learned_and_ask_nothing():

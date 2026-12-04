@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.4 (2026-12-04)
+
+The API cards name the whole log a service's container leaves in Docker inside liminal-oci (T37; liminal-libs 1.115.1,
+T47 review M4; the user: "Keep all logs until an agent analyzes them"). That Docker is the library's `DockerRuntime`
+(`OciDocker`), and since liminal-libs 1.115.1 it reads `docker logs --timestamps NAME` (all of it, no `--tail`) before
+a service's container is removed, kept in a new file in the platform's `logs/containers` folder, secrets masked: the
+Incus and LXD cards' `exec NAME -- COMMAND` now say so. Incus' own OCI instances keep no log for the library to read
+(their console's ring buffer alone), so nothing is said of them. The plugin's own code is unchanged; with an older
+library the read is not made and its test is skipped.
+
+- `test_the_cards_name_the_whole_log_kept_before_a_container_inside_liminal_oci_is_removed`: the service flow reads a
+  container's whole log inside liminal-oci before it removes that container, and both cards' exec says so (fails
+  without the cards' words).
+
 ## 0.4.3 (2026-11-30, provisional)
 
 The user's answer of 2026-11-30 to what NL 6 left open ("Keep it until answered"). On liminal-libs 1.111.1; also holds
