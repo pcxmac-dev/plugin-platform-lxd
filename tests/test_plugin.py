@@ -607,3 +607,17 @@ def test_inside_a_wsl_distribution_it_works_and_says_what_wsl_changes(monkeypatc
     monkeypatch.setattr(LxdPlugin, "_status", lambda self: dict(not_installed))
     monkeypatch.delattr(linux_mod, "wsl", raising=False)  # an older library: the plugin as it was
     assert mod.under_wsl() is None and LxdPlugin(native="").status()["tables"] == []
+
+
+def test_its_library_floor_is_the_one_that_reads_two_pipes_as_it_counts_them():
+    """The T37d review's m3: its runner takes `err=`, which liminal-libs 1.116.4 asks for too, but only 1.116.5 counts
+    the turns two pipes take in the room it asks and masks docker's words before it cuts them; so 1.116.5 is its
+    floor. Undone (the floor it had), an install beside 1.116.4 is let through."""
+    import re
+    import tomllib
+    from pathlib import Path
+
+    project = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
+    (floor,) = [d for d in project["project"]["dependencies"] if d.startswith("liminal-libs")]
+    got = tuple(int(x) for x in re.search(r">=\s*([\d.]+)", floor).group(1).split("."))
+    assert got >= (1, 116, 5), floor

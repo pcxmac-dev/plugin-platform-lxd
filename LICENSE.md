@@ -26,7 +26,7 @@ the product and implies no endorsement).
 
 What pip installs with this package. None of it is in this repository.
 
-- **liminal-libs** (`>=1.95.0`, pcxmac-dev/liminal-libs): Liminal's own library, under 0BSD (decision D21). Its own
+- **liminal-libs** (`>=1.116.5`, pcxmac-dev/liminal-libs): Liminal's own library, under 0BSD (decision D21). Its own
   dependencies and their licences are listed in its LICENSE.md.
 
 For the tests only (the `dev` extra, never installed with the plugin): pytest (MIT). The CI workflow

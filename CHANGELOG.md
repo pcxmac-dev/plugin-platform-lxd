@@ -2,6 +2,11 @@
 
 ## 0.4.5 (2026-12-04)
 
+The T37d review's m3: its floor is liminal-libs 1.116.5 (it was 1.95.0). Beside 1.116.4, which asks `err` too, the
+library read its two pipes without counting the turns of their output and errors in the room it asks, and cut docker's
+own words at 300 characters before it masked them (the T37c verify's V7); 1.116.5 counts them and masks first. A test
+reads the floor (tests/test_plugin.py).
+
 A container's standard error streamed into a file of its own (T37d; the T37c review's M2). The library's `DockerRuntime`
 keeps a service container's log before it removes it, streamed a line at a time through a pipe its runner writes to
 (`out=`); its standard error went through the runner's `stderr=PIPE` and came back whole, held in memory (twice per
@@ -9,7 +14,7 @@ removal: its size, then its keeping). Now `service_run` takes `err=`: with `out`
 that file as they come and its errors answer "", so the library hands it a second pipe and both streams are read a line
 at a time. `_service_command` and `through_stdin` (Docker inside liminal-oci) hand `err` on; a test's service runner
 that takes none has its errors written there once it answered. With a library older than liminal-libs 1.116.4 nothing
-asks `err` (no floor change). The API card's words are unchanged (the same listed command, still read whole before the
+asks `err` (its floor: above). The API card's words are unchanged (the same listed command, still read whole before the
 container is removed).
 
 - `plugin_platform_lxd/services.py`: `service_run(..., err=None)`, `takes`, `errors_into`.
